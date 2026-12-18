@@ -148,6 +148,62 @@ EOF
             }
         }
 
+        stage('Automated Build Validation') {
+            steps {
+                dir('user-app') {
+                    sh '''
+                        set -eu
+
+                        echo "======================================"
+                        echo "   INNODEPLOY AUTOMATED VALIDATION"
+                        echo "======================================"
+
+                        if [ -f package.json ]; then
+                            echo "Application type: Node.js"
+
+                            if [ -f package-lock.json ]; then
+                                npm ci
+                            else
+                                npm install
+                            fi
+
+                            if node -e "process.exit(require('./package.json').scripts?.build ? 0 : 1)"; then
+                                echo "Running production build..."
+                                npm run build
+                            else
+                                echo "No build script found."
+                            fi
+
+                            if grep -q '"vite"' package.json; then
+                                test -s dist/index.html
+                                echo "Vite production output verified."
+                            fi
+
+                        elif [ -f index.html ]; then
+                            echo "Application type: Static HTML"
+                            test -s index.html
+                            echo "HTML entry point verified."
+
+                        elif [ -f Dockerfile ]; then
+                            echo "Application type: Custom Dockerfile"
+                            echo "Dockerfile exists."
+                            grep -q '^[[:space:]]*EXPOSE[[:space:]]' Dockerfile
+                            echo "Exposed port declaration verified."
+
+                        else
+                            echo "ERROR: Unsupported application."
+                            exit 1
+                        fi
+
+                        echo "======================================"
+                        echo "   VALIDATION PASSED"
+                        echo "======================================"
+                    '''
+                }
+            }
+        }
+
+
         stage('Build Docker Image') {
             steps {
                 sh '''
@@ -160,6 +216,9 @@ EOF
                 '''
             }
         }
+
+
+
 
         stage('Login to GHCR') {
             steps {
